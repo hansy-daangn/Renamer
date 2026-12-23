@@ -95,7 +95,8 @@ body.drag::after{content:"";position:fixed;inset:12px;z-index:70;border-radius:1
 /* =========================================================================
    Renamer — 웹 · 데스크톱(Tauri) 공용
    - 네이밍 규칙은 Supabase `naming_rules`(최신 행 = 현재 규칙)에서 읽고, 저장 시 새 행을 추가(이력)
-   - 소재명 목록은 Supabase `creative_names` (웹) / 파일 DB (데스크톱)
+   - 소재명 목록은 Supabase `creative_names` (데스크톱은 파일 DB도 함께)
+   - 사용 기록은 `namer_log` (값은 `namer_codes`의 번호로 저장)
    ========================================================================= */
 const SB_URL="https://newoydegfbnnqujgiips.supabase.co";
 const SB_KEY="sb_publishable_6remFFz9oGKffdlRakvdfg_OOLp6zYL";
@@ -196,8 +197,32 @@ const SEED=[{n:"catalogBlack"},{n:"rent",series:"promo",service:"realty"},{n:"sp
 let MATS=lsGet(MK,null);if(!Array.isArray(MATS))MATS=SEED.slice();
 function saveMats(){lsSet(MK,MATS);}
 function rowsToMats(rows){return rows.map(x=>{const o={n:x.name};if(x.service)o.service=x.service;if(x.series)o.series=x.series;if(x.division!=null)o.division=x.division;return o;});}
-async function fetchActiveMats(){const r=await fetch(SB_TBL+"?active=eq.true&select=name,service,series,division&order=updated_at.desc",{headers:SB_H});if(!r.ok)return null;const rows=await r.json();return Array.isArray(rows)?rows:null;}
-async function pullMats(){try{const rows=await fetchActiveMats();if(!rows)return;MATS=rowsToMats(rows);saveMats();renderSug();}catch(e){}}
+async function fetchRows(){const r=await fetch(SB_TBL+"?select=name,service,series,division,active&order=updated_at.desc&limit=1000",{headers:SB_H});if(!r.ok)return null;const rows=await r.json();return Array.isArray(rows)?rows:null;}
+async function fetchActiveMats(){const rows=await fetchRows();return rows&&rows.filter(x=>x.active);}
+/* 서버 목록을 받고, 서버에 아직 없는 내 소재명은 올림 (있는 건 건드리지 않음) */
+async function pullMats(){try{const rows=await fetchRows();if(!rows)return;
+  const known=new Set(rows.map(x=>x.name.toLowerCase())),mine=MATS.filter(m=>m.n&&!known.has(m.n.toLowerCase()));
+  MATS=mine.concat(rowsToMats(rows.filter(x=>x.active)));saveMats();renderSug();
+  if(mine.length)await fetch(SB_TBL+"?on_conflict=name_key",{method:"POST",headers:Object.assign({"Prefer":"resolution=ignore-duplicates,return=minimal"},SB_H),body:JSON.stringify(mine.map(m=>matBody(m)))});
+}catch(e){}}
+/* 사용 기록: 고른 값 전부 + 실제 시각 + 파일 수(되돌리기는 음수). 서버가 값을 번호로 바꿔 한 줄로 저장.
+   인터넷이 끊기면 모아 뒀다가 다음에 보냄 */
+const LQ="cn_log_queue";let sending=false;
+function picked(app,types,sizes){
+  const v=[["app",app]],put=(k,x)=>{if(x)v.push([k,String(x)]);};
+  RULES.slots.forEach(s=>{if(!s.on)return;const key=BUILTIN.includes(s.key)?s.key:s.label;
+    if(s.kind==="choice")put(key,st.sel[s.key]);
+    else if(s.kind==="text"){let n=clean(st.text[s.key]||"");const p=(s.series||[]).find(x=>n.startsWith(x+"-"));if(p){put("series",p);n=n.slice(p.length+1);}put(key,n);}});
+  new Set(types).forEach(x=>put("type",x));new Set(sizes).forEach(x=>put("resolution",x));return v.slice(0,60);
+}
+function logUse(v,n){const q=lsGet(LQ,[]);q.push({at:new Date().toISOString(),n:n,v:v});lsSet(LQ,q.slice(-500));flushLog();}
+async function flushLog(){
+  if(sending)return;sending=true;
+  try{for(let q=lsGet(LQ,[]);q.length;){const part=q.slice(0,50);
+    const r=await fetch(SB_URL+"/rest/v1/rpc/namer_log_add",{method:"POST",headers:SB_H,body:JSON.stringify({p:part})});if(!r.ok)break;
+    q=lsGet(LQ,[]).slice(part.length);lsSet(LQ,q);}}catch(e){/* 다음에 다시 */}
+  sending=false;
+}
 function matBody(rec,now){return{name:rec.n,name_key:rec.n.toLowerCase(),service:rec.service||null,series:rec.series||null,division:(rec.division!=null?rec.division:null),active:true,updated_at:now||new Date().toISOString()};}
 function pushMat(rec){fetch(SB_TBL+"?on_conflict=name_key",{method:"POST",headers:Object.assign({"Prefer":"resolution=merge-duplicates,return=minimal"},SB_H),body:JSON.stringify(matBody(rec))}).catch(()=>{});}
 function softDeleteMat(name){fetch(SB_TBL+"?name_key=eq."+encodeURIComponent(name.toLowerCase()),{method:"PATCH",headers:Object.assign({"Prefer":"return=minimal"},SB_H),body:JSON.stringify({active:false,updated_at:new Date().toISOString()})}).catch(()=>{});}
@@ -215,7 +240,7 @@ async function pullMatsNative(){
 function addMat(n){n=clean(n||"");const p=((slotBy("material")||{}).series||[]).find(x=>n.startsWith(x+"-"));if(p)n=n.slice(p.length+1);if(!n)return;const rec={n:n};if(p)rec.series=p;
   if(st.sel.service)rec.service=st.sel.service;if(slotBy("division"))rec.division=st.sel.division==null?null:st.sel.division;
   const i=MATS.findIndex(m=>m.n.toLowerCase()===n.toLowerCase());if(i>=0)MATS.splice(i,1);MATS.unshift(rec);saveMats();
-  if(NATIVE){nInvoke("add_material",{rec:Object.assign({ts:new Date().toISOString().slice(0,10)},rec)}).catch(()=>{});}else{pushMat(rec);}}
+  if(NATIVE){nInvoke("add_material",{rec:Object.assign({ts:new Date().toISOString().slice(0,10)},rec)}).catch(()=>{});}pushMat(rec);}
 
 /* =========================================================================
    화면
@@ -305,8 +330,8 @@ function pickMat(m){
 }
 function dropMat(m){
   const i=MATS.indexOf(m);if(i<0)return;
-  MATS.splice(i,1);saveMats();if(!NATIVE)softDeleteMat(m.n);
-  say("'"+matName(m)+"' 뺐어요","되돌리기",()=>{if(!MATS.some(x=>x.n.toLowerCase()===m.n.toLowerCase()))MATS.splice(Math.min(i,MATS.length),0,m);saveMats();if(!NATIVE)pushMat(m);say("");});
+  MATS.splice(i,1);saveMats();softDeleteMat(m.n);
+  say("'"+matName(m)+"' 뺐어요","되돌리기",()=>{if(!MATS.some(x=>x.n.toLowerCase()===m.n.toLowerCase()))MATS.splice(Math.min(i,MATS.length),0,m);saveMats();pushMat(m);say("");});
 }
 function renderSug(){const i=document.activeElement;if(i&&i.dataset&&i.dataset.key==="material")renderOpts(slotBy("material"),i,!!i.value&&i.selectionStart===i.selectionEnd);}
 
@@ -638,18 +663,21 @@ async function renameAll(){
     }catch(e){bad.push(it.from+": "+((e&&e.message)||e));}
   }
   files=files.filter(f=>!done.some(d=>d.f===f));refresh();
-  if(done.length){const m=slotBy("material");if(m&&m.on)addMat(st.text.material);saveFresh();}
+  if(done.length){const m=slotBy("material");if(m&&m.on)addMat(st.text.material);}
+  const used=done.length?picked(NATIVE?"desktop":"web",done.map(d=>typeFor(d.f.name)),done.map(d=>d.f.res)):null;
+  if(used){logUse(used,done.length);saveFresh();}
   const blank=done.filter(d=>!d.f.res&&typeFor(d.f.name)).length,r=slotBy("resolution");
   say(bad.length?(done.length?done.length+"개 바꿨어요. ":"")+bad[0]+(bad.length>1?" 외 "+(bad.length-1)+"개":""):
     done.length+"개 바꿨어요"+(blank&&r&&r.on?". "+blank+"개는 해상도를 읽지 못했어요":""),
-    done.length?"되돌리기":"",()=>undoRename(done));
+    done.length?"되돌리기":"",()=>undoRename(done,used));
 }
 /* 방금 바꾼 이름을 되돌리고, 파일은 다시 올려 둠 */
-async function undoRename(done){
+async function undoRename(done,used){
   say("");let n=0;
   if(NATIVE){let res=[];try{res=await nInvoke("rename_files",{ops:done.map(d=>({path:d.path,new_name:d.from}))});}catch(e){}
     for(let i=0;i<res.length;i++)if(res[i].ok){n++;await addPath(res[i].new_path);}
   }else for(const d of done){try{if(d.handle.name!==d.from)await d.handle.move(d.from);n++;await addHandle(d.handle);}catch(e){}}
+  if(n)logUse(used,-n);
   say(n===done.length?"되돌렸어요":(done.length-n)+"개는 되돌리지 못했어요");
 }
 $("go").onclick=()=>view==="hist"?show("rules"):view==="rules"?saveRules():files.length?renameAll():pickFiles();
@@ -663,6 +691,7 @@ window.addEventListener("focus",()=>fetchLatestRules());
 setInterval(()=>{if(!document.hidden)fetchLatestRules();},30000);
 
 if(NATIVE){setupNativeDrop();}else{setupDrop();}
+flushLog();window.addEventListener("online",flushLog);
 
 async function matExport(){say("내보내는 중");try{const path=await nInvoke("export_materials",{filename:"소재목록_"+fmtDate(null,"YYMM")+".jsonl"});const ok=await pushAllMats();say(ok?"내보냈어요":"파일은 만들었지만 서버에는 올리지 못했어요");if(path)nInvoke("reveal_in_folder",{path:path}).catch(()=>{});}catch(e){say("내보내지 못했어요");}}
 async function matImport(){say("가져오는 중");const ok=await pullMatsNative();say(ok?"가져왔어요":"가져오지 못했어요");}
@@ -672,7 +701,8 @@ if(NATIVE){
       const w=Math.min(480,aw-m),h=Math.min(460,ah-m);W.setSize(new LS(w,h)).then(()=>{if(W.center)W.center();}).catch(()=>{});}}catch(e){}
   (async()=>{try{let arr=await nInvoke("load_materials");
     if((!Array.isArray(arr)||!arr.length)&&MATS.length){for(const m of MATS){await nInvoke("add_material",{rec:Object.assign({ts:new Date().toISOString().slice(0,10)},m)}).catch(()=>{});}arr=await nInvoke("load_materials");}
-    if(Array.isArray(arr)&&arr.length){MATS=arr;renderSug();}}catch(e){}})();
+    if(Array.isArray(arr)&&arr.length){MATS=arr;renderSug();}}catch(e){}
+    pullMats();})();
 }else{
   (async()=>{try{await loadGrantedDirs();}catch(e){}})();
   pullMats();

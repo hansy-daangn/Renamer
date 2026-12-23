@@ -54,11 +54,11 @@ var DEFAULT_RULES={v:3,sep:"_",slots:[
  {key:"resolution",label:"해상도",kind:"auto",auto:"res",on:true},
  {key:"date",label:"날짜",kind:"auto",auto:"date",on:true,fmt:"YYMM"}]};
 
-let RULES=DEFAULT_RULES,MATS=[],frames=[];
+let RULES=DEFAULT_RULES,MATS=[],frames=[],logs=[],used=null;
 const st={sel:{},short:{},fresh:{},text:{}};
 const $=id=>document.getElementById(id);
 function post(m){parent.postMessage({pluginMessage:m},"*");}
-function persist(){post({type:"persist",store:{rules:RULES,st:{sel:st.sel,short:st.short,fresh:st.fresh},MATS:MATS}});}
+function persist(){post({type:"persist",store:{rules:RULES,st:{sel:st.sel,short:st.short,fresh:st.fresh},MATS:MATS,logs:logs}});}
 const saveSel=persist;
 function p2(n){return String(n).padStart(2,"0");}
 function fmtDate(fmt){var t=new Date(),Y=String(t.getFullYear()),M=p2(t.getMonth()+1),D=p2(t.getDate());return ({YYMM:Y.slice(2)+M,YYYYMM:Y+M,YYMMDD:Y.slice(2)+M+D,YYYYMMDD:Y+M+D})[fmt]||Y.slice(2)+M;}
@@ -170,13 +170,28 @@ function refresh(){$("go").disabled=!frames.length;$("go").textContent=frames.le
 const LATEST=SB_RULES+"?select=id,created_at,label,rules&order=id.desc&limit=1";
 async function latest(){const r=await fetch(LATEST,{headers:SB_H,cache:"no-store"});if(!r.ok)throw new Error(r.status);return (await r.json())[0];}
 async function pullRules(){try{const row=await latest();if(row){RULES=normRules(row.rules);persist();renderFields();}}catch(e){/* 마지막으로 받은 규칙으로 */}}
-async function pullMats(){try{const r=await fetch(SB_TBL+"?active=eq.true&select=name,service,series,division&order=updated_at.desc",{headers:SB_H});if(!r.ok)return;const rows=await r.json();if(!Array.isArray(rows))return;
+async function pullMats(){try{const r=await fetch(SB_TBL+"?active=eq.true&select=name,service,series,division&order=updated_at.desc&limit=1000",{headers:SB_H});if(!r.ok)return;const rows=await r.json();if(!Array.isArray(rows))return;
   MATS=rows.map(x=>{const o={n:x.name};if(x.service)o.service=x.service;if(x.series)o.series=x.series;if(x.division!=null)o.division=x.division;return o;});persist();renderSug();}catch(e){}}
 function addMat(n){
   n=clean(n||"");const p=((slotBy("material")||{}).series||[]).find(x=>n.startsWith(x+"-"));if(p)n=n.slice(p.length+1);if(!n)return;
   const rec={n:n,division:st.sel.division==null?null:st.sel.division};if(st.sel.service)rec.service=st.sel.service;if(p)rec.series=p;
   MATS=MATS.filter(m=>m.n.toLowerCase()!==n.toLowerCase());MATS.unshift(rec);persist();
   fetch(SB_TBL+"?on_conflict=name_key",{method:"POST",headers:Object.assign({Prefer:"resolution=merge-duplicates,return=minimal"},SB_H),body:JSON.stringify({name:rec.n,name_key:rec.n.toLowerCase(),service:rec.service||null,series:rec.series||null,division:rec.division,active:true,updated_at:new Date().toISOString()})}).catch(()=>{});
+}
+/* 사용 기록: 고른 값 전부 + 실제 시각 + 프레임 수. 서버가 값을 번호로 바꿔 한 줄로 저장. 실패하면 다음에 다시 보냄 */
+const BASE_KEYS=["type","division","service","material","resolution","date"];
+function picked(){
+  const v=[["app","figma"]],put=(k,x)=>{if(x)v.push([k,String(x)]);};
+  RULES.slots.forEach(s=>{if(s.on===false)return;const key=BASE_KEYS.includes(s.key)?s.key:s.label;
+    if(s.kind==="choice")put(key,st.sel[s.key]);
+    else if(s.kind==="text"){let n=clean(st.text[s.key]||"");const p=(s.series||[]).find(x=>n.startsWith(x+"-"));if(p){put("series",p);n=n.slice(p.length+1);}put(key,n);}});
+  put("type","image");new Set(frames.map(f=>f.w+"x"+f.h)).forEach(x=>put("resolution",x));return v.slice(0,60);
+}
+let sending=false;
+async function flushLog(){
+  if(sending)return;sending=true;
+  try{while(logs.length){const part=logs.slice(0,50);const r=await fetch(SB_URL+"/rest/v1/rpc/namer_log_add",{method:"POST",headers:SB_H,body:JSON.stringify({p:part})});if(!r.ok)break;logs=logs.slice(part.length);persist();}}catch(e){}
+  sending=false;
 }
 /* 직접 쓴 새 값을 모두의 규칙에 추가 (서버 최신본에 그 값만 더해 저장) */
 async function saveFresh(){
@@ -191,13 +206,13 @@ async function saveFresh(){
   }catch(e){/* 다음에 이름을 바꿀 때 다시 저장 */}
 }
 
-$("go").onclick=()=>{if(!frames.length)return;const m=slotBy("material");
+$("go").onclick=()=>{if(!frames.length)return;const m=slotBy("material");used=picked();
   post({type:"apply-names",parts:parts(),sep:RULES.sep||"_"});if(m&&m.on!==false)addMat(st.text.material);saveFresh();};
 window.onmessage=event=>{const msg=event.data.pluginMessage;if(!msg)return;
   if(msg.type==="selection"){frames=msg.frames||[];refresh();}
-  if(msg.type==="state"){const s=msg.store;if(s){if(s.rules)RULES=normRules(s.rules);if(s.st){st.sel=s.st.sel||{};st.short=s.st.short||{};st.fresh=s.st.fresh||{};}if(Array.isArray(s.MATS))MATS=s.MATS;}
-    renderFields();pullRules();pullMats();}
-  if(msg.type==="done")say(msg.names.length+"개 바꿨어요");
+  if(msg.type==="state"){const s=msg.store;if(s){if(s.rules)RULES=normRules(s.rules);if(s.st){st.sel=s.st.sel||{};st.short=s.st.short||{};st.fresh=s.st.fresh||{};}if(Array.isArray(s.MATS))MATS=s.MATS;if(Array.isArray(s.logs))logs=s.logs;}
+    renderFields();pullRules();pullMats();flushLog();}
+  if(msg.type==="done"){if(used&&msg.names.length){logs=logs.concat({at:new Date().toISOString(),n:msg.names.length,v:used}).slice(-500);used=null;persist();flushLog();}say(msg.names.length+"개 바꿨어요");}
   if(msg.type==="error")say(msg.text);
 };
 renderFields();refresh();post({type:"init"});
