@@ -12,21 +12,21 @@
 
 ## Figma 플러그인
 
-피그마에서 선택한 프레임 이름을 웹과 **동일한 규칙**(서버에 저장된 최신 네이밍 규칙)으로 한 번에 바꿔요. 규칙과 소재명 목록은 웹·데스크톱과 같은 Supabase DB를 공유해요. 플러그인의 **규칙 편집** 을 누르면 웹의 규칙 탭이 열려요.
+피그마에서 선택한 프레임 이름을 웹과 **동일한 규칙**(서버에 저장된 최신 네이밍 규칙)으로 한 번에 바꿔요. 규칙과 소재명 목록은 웹·데스크톱과 같은 Supabase DB를 공유해요. 플러그인의 **규칙 바꾸기** 을 누르면 웹의 규칙 탭이 열려요.
 
 **다운로드 & 설치**
 1. [`figma-plugin` 폴더](./figma-plugin)의 파일(`manifest.json`, `code.js`, `ui.html`)을 내려받아요. (저장소를 `git clone` 하거나 [ZIP 다운로드](https://github.com/hansy-daangn/Renamer/archive/refs/heads/claude/charming-wright-pj3zxd.zip) 후 `figma-plugin` 폴더만 사용)
 2. Figma 데스크톱 앱에서 **메뉴 → Plugins → Development → Import plugin from manifest…** 를 눌러요.
 3. 내려받은 `figma-plugin/manifest.json` 을 선택하면 끝. 이후 **Plugins → Development → Renamer** 로 실행해요.
 
-> 사용법: 프레임을 선택 → 구분·서비스·소재명을 지정 → **이대로 바꾸기**. 해상도(가로x세로)와 연월은 자동으로 붙고, 이름이 겹치면 `_v2`, `_v3` … 이 붙어요.
+> 사용법: 프레임을 선택 → 구분·서비스·소재명을 지정 → **이름 바꾸기**. 해상도(가로x세로)와 연월은 자동으로 붙고, 이름이 겹치면 `_v2`, `_v3` … 이 붙어요.
 
 
 <br />
 
 ## 사용하기
-1. 파일을 창에 드래그하고, 바꾸기 버튼을 눌러요.
-2. 구분 · 서비스 · 소재명을 지정해요. 시리즈 소재의 경우, 접두어를 추가할 수 있어요. (ex: promo-spring)
+1. 파일을 창에 끌어 놓아요. 바뀔 이름이 바로 보여요.
+2. 구분 · 서비스 · 시리즈 · 소재명을 지정하고 Enter 또는 **이름 바꾸기**를 눌러요. (시리즈 예: promo-spring)
 <br /><br />
 > 기본 네이밍 컨벤션: `유형_구분_서비스_소재명_해상도_YYMM` (예: `image_maugrowth_fleamarket_keyword-spring_1080x1080_2611.png`) — **네이밍 규칙** 탭에서 언제든 바꿀 수 있어요.
 
@@ -48,7 +48,7 @@
 - **데스크톱**: [Tauri](https://tauri.app) v2로 감싸 OS 내장 WebView로 렌더링하고, 파일 입출력은 Rust(`src-tauri/`)가 처리한다. 소재명은 `%APPDATA%\파일명변경기\`에 파일로 보관한다.
   - `materials.jsonl` — 소재명 목록(이름 변경 시 자동 누적)
   - `inbox/` — 공유받은 목록 파일을 두면 다음 실행 시 병합(처리분은 `inbox/_merged/`로 이동)
-  - `exports/` — `내보내기`로 생성한 공유 파일
+  - `exports/` — 네이밍 규칙 탭의 `내보내기`로 생성한 공유 파일
 
 
 ## 빌드 / 배포
