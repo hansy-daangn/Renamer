@@ -6,7 +6,7 @@
 // 이름이 겹치면 _v2, _v3 … 을 붙입니다(웹과 동일).
 // ============================================================
 
-figma.showUI(__html__, { width: 340, height: 640, title: "Renamer" });
+figma.showUI(__html__, { width: 340, height: 320, title: "Renamer" });
 
 // 이름을 바꿔줄 대상 노드 타입 (프레임 계열)
 var RENAMABLE = {
