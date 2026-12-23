@@ -239,6 +239,29 @@ fn rename_files(ops: Vec<RenameOp>) -> Vec<RenameResult> {
         .collect()
 }
 
+/// Files directly inside a dropped folder (no subfolders, no hidden files),
+/// sorted by name. Returns None when `path` is not a folder, so the frontend
+/// can tell a dropped file from a dropped folder.
+#[tauri::command]
+fn folder_files(path: String) -> Option<Vec<String>> {
+    if !Path::new(&path).is_dir() {
+        return None;
+    }
+    let mut out: Vec<String> = fs::read_dir(&path)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                .map(|e| e.path())
+                .filter(|p| p.is_file())
+                .map(|p| p.to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    Some(out)
+}
+
 /// Read up to ~100 MB of a file's bytes (enough for image decode + header
 /// parsers) and return them as a raw ArrayBuffer to the frontend. On any error
 /// the result is empty bytes, so the frontend simply leaves resolution blank.
@@ -376,6 +399,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             rename_files,
+            folder_files,
             read_file_bytes,
             load_materials,
             add_material,
