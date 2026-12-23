@@ -40,8 +40,9 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radi
 .major::placeholder{font-weight:700;color:#8c8c8c;}
 
 /* 고를 값: 누른 칸의 것만 */
-.opts{display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px 16px;min-height:52px;margin:20px 0 28px;color:var(--gray);}
-.opts.two{max-height:52px;overflow:hidden;}
+.opts{display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px 16px;min-height:84px;margin:20px 0 28px;color:var(--gray);}
+.opts.two{max-height:84px;overflow:hidden;}
+.opts i{flex-basis:100%;height:0;margin-top:-4px;}
 .opts button{white-space:nowrap;}
 .opts button:hover,.opts .cur{color:var(--ink);}
 .opts .cur{font-weight:600;}
@@ -282,9 +283,14 @@ function renderOpts(s,i,typed){
     if(q&&!same&&!box.childNodes.length)box.append(el("span","","새로 저장돼요"));
     if(!q)add("편집",false,()=>{i.blur();show("rules");}).dataset.link="1";
   }else if(s.key==="material"){
+    /* 시리즈는 항상 첫 줄. 누르면 붙고, 다시 누르면 빠짐 (쓰던 이름은 그대로) */
+    const ser=s.series||[],now=ser.find(p=>i.value.startsWith(p+"-"));
+    if(ser.length){
+      ser.forEach(p=>{const b=add(p,p===now,()=>{const name=now?i.value.slice(now.length+1):i.value;i.value=p===now?name:p+"-"+name;st.text.material=i.value;grow(i);i.setSelectionRange(i.value.length,i.value.length);renderOpts(s,i,true);});b.setAttribute("aria-pressed",p===now);b.dataset.series=p;});
+      box.append(el("i"));
+    }
     MATS.filter(m=>has(matName(m))&&matName(m).toLowerCase()!==q).slice(0,q?20:9).forEach(m=>{const b=add(matName(m),false,()=>{pickMat(m);i.value=valueOf(s);next(s);});
       b.title="오른쪽 클릭하면 목록에서 빠져요";b.oncontextmenu=e=>{e.preventDefault();dropMat(m);renderOpts(s,i,typed);};});
-    (s.series||[]).filter(p=>has(p)&&!q.startsWith(p.toLowerCase()+"-")).forEach(p=>add(p+"-",false,()=>{i.value=p+"-";st.text.material=i.value;renderOpts(s,i,true);}));
     if(!q&&!$("minor").childNodes.length)add("편집",false,()=>{i.blur();show("rules");}).dataset.link="1";
   }
 }
