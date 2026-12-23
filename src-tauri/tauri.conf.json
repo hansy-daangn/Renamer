@@ -12,10 +12,10 @@
     "windows": [
       {
         "title": "Renamer",
-        "width": 500,
-        "height": 780,
-        "minWidth": 380,
-        "minHeight": 560,
+        "width": 480,
+        "height": 460,
+        "minWidth": 340,
+        "minHeight": 380,
         "center": true,
         "resizable": true,
         "dragDropEnabled": true
