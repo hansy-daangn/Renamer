@@ -1,6 +1,6 @@
 [package]
 name = "renamer"
-version = "1.7.0"
+version = "1.8.0"
 description = "Renamer — 파일 이름 일괄 변경 데스크톱 앱 (Windows·macOS)"
 edition = "2021"
 rust-version = "1.77"
