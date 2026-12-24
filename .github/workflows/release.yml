@@ -34,7 +34,7 @@ jobs:
           - os: windows-latest
             args: "--bundles nsis"
             rust_targets: ""
-          - os: macos-latest
+          - os: macos-15-intel
             args: "--target universal-apple-darwin --bundles dmg"
             rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
     runs-on: ${{ matrix.os }}
@@ -82,7 +82,7 @@ jobs:
           ls -la out
 
       - name: Collect outputs (macOS)
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
         shell: bash
         run: |
           mkdir -p out
